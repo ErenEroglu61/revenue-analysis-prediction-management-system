@@ -1,3 +1,4 @@
 # Script ile yeniden üretilen dosyalar
 data/processed/
 __pycache__/
+ml/modeller/
