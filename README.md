@@ -76,10 +76,13 @@ Ham CSV ──► Ön analiz / temizleme ──► EDA ──► ER modeli ─�
 - Ayrıntılar ve ER diyagramları için:
   [`rapor_ve_degerlendirmeler/01_kavramsal_tasarim_ER_modeli.pdf`](rapor_ve_degerlendirmeler/01_kavramsal_tasarim_ER_modeli.pdf)
 
-**Makine öğrenmesi (planlanan):**
-- Lojistik regresyon taban modeldir (baseline). Random Forest ve Gradient Boosting ile karşılaştırılır.
+**Makine öğrenmesi:**
+- Veri yalnızca `dbo.vw_MLFeatures` view'ından okunur: 43 özellik (8 sayısal, 7 ikili türetilmiş, 28 kategorik lookup ID'si).
+  `InstanceWeight`, `SurveyYear` ve MIGRATION sütunları modele girmez.
+- Lojistik regresyon taban modeldir (baseline). Random Forest ve Histogram Gradient Boosting ile karşılaştırılır.
 - Sınıflar dengesiz olduğu için `class_weight='balanced'` kullanılır ve modeller **ROC-AUC, PR-AUC, F1,
   Precision/Recall** ile değerlendirilir; accuracy yanıltıcıdır.
+- Karar eşiği, train içinden ayrılan %20'lik doğrulama parçasında F1'i en yüksek yapan değerdir (test'e bakılmaz).
 
 ## Proje Yapısı
 
@@ -94,7 +97,8 @@ revenue-analysis-prediction-management-system/
 │   └── eda.ipynb                              # görsel keşifsel veri analizi (EDA)
 ├── reports/
 │   ├── pre_analiz_raporu.md                   # ön analiz raporu (otomatik)
-│   └── turetilmis_ozellikler_raporu.md        # türetilmiş özellik raporu (otomatik)
+│   ├── turetilmis_ozellikler_raporu.md        # türetilmiş özellik raporu (otomatik)
+│   └── ml_model_raporu.md                     # model karşılaştırma raporu (otomatik)
 ├── rapor_ve_degerlendirmeler/
 │   ├── 01_kavramsal_tasarim_ER_modeli.pdf     # Adım 1 raporu
 │   ├── gorseller/                             # ER diyagramları (PNG)
@@ -110,10 +114,15 @@ revenue-analysis-prediction-management-system/
 │   ├── 07_etl_staging.sql                     # ETL: stg.CENSUS_RAW staging tablosu
 │   ├── 08_etl_transform.sql                   # ETL: staging → lookup + 7 ana tablo (tek transaction)
 │   ├── 09_etl_dogrulama.sql                   # ETL: satır sayısı, içerik ve kayıpsızlık kontrolleri
+│   ├── 10_ml_nesneleri.sql                    # fn_AgeGroup, vw_MLFeatures, model karşılaştırma view/SP'leri
 │   └── kaynak/
 │       ├── sql_uret.py                        # 03 ve 04'ü veri setinden üretir
 │       └── etl_yukle.py                       # ETL çalıştırıcısı: CSV → staging → 08 → 09
-├── ml/                                        # (planlanan) model eğitimi ve tahmin scriptleri
+├── ml/
+│   ├── ortak.py                               # DB bağlantısı, özellik listeleri, vw_MLFeatures okuma
+│   ├── model_egit.py                          # 3 modeli eğitir → ML_MODEL, MODEL_METRIC, PREDICTION
+│   ├── tahmin_yap.py                          # kayıtlı modelle tahmin → PREDICTION (MERGE)
+│   └── modeller/                              # eğitilmiş .joblib dosyaları (git'e eklenmez)
 └── README.md
 ```
 
@@ -121,7 +130,7 @@ revenue-analysis-prediction-management-system/
 
 **1. Python ortamı** (Python 3.10+):
 ```bash
-pip install pandas numpy scipy scikit-learn matplotlib jupyter reportlab
+pip install pandas numpy scipy scikit-learn joblib matplotlib jupyter reportlab
 ```
 
 **2. Veritabanı (Adım 0'da yapılacak):**
@@ -184,6 +193,29 @@ Script tekrar tekrar çalıştırılabilir; yaklaşık 1 dakika sürer. 04'teki 
 kayıtlarının yerini tam veri alır. 05'teki normalizasyon örnekleri örnek veriye göre yazıldığı için
 onları göstermek gerektiğinde veritabanı `00_hepsini_calistir.sql` ile yeniden kurulmalıdır.
 
+**ML modellerini eğitmek (Adım 10):** ETL'den sonra, önce `database/10_ml_nesneleri.sql` çalıştırılır
+(`sqlcmd -S localhost\SQLEXPRESS -E -i database/10_ml_nesneleri.sql`), sonra proje kök dizininden:
+
+```bash
+python ml/model_egit.py                                            # 3 model, ~2 dk
+python ml/tahmin_yap.py --model hist_gradient_boosting --kayitlar 5 17 42
+python ml/tahmin_yap.py --model random_forest --split train        # bir kümenin tamamı
+```
+
+`model_egit.py` her modeli tek transaction içinde `ML_MODEL` (hiperparametreler + eşik JSON olarak),
+`MODEL_METRIC` (train/test × 7 metrik) ve `PREDICTION` (test kümesinin 98.879 tahmini) tablolarına yazar.
+Aynı adlı model tekrar eğitilirse eski kayıt `ON DELETE CASCADE` ile metrik ve tahminleriyle birlikte silinir.
+ETL (`08`) ML tablolarını boşalttığı için ETL'den sonra modeller yeniden eğitilmelidir.
+
+Sonuçları veritabanında incelemek:
+
+```sql
+SELECT * FROM dbo.vw_ModelComparison WHERE DataSplit = 'test' ORDER BY pr_auc DESC;
+EXEC dbo.sp_ConfusionMatrix     @ModelID = 3;                         -- TP/FP/TN/FN + metrikler
+EXEC dbo.sp_ModelSegmentReport  @ModelID = 3, @Segment = 'education'; -- education | age_group | sex | major_occupation
+EXEC dbo.sp_DeleteModel         @ModelID = 1;                         -- model + metrik + tahminler
+```
+
 ## Deneyler
 
 ### Ön analiz ve EDA bulguları
@@ -210,11 +242,25 @@ onları göstermek gerektiğinde veritabanı `00_hepsini_calistir.sql` ile yenid
 
 Ayrıntılar: [`reports/`](reports/) ve [`analysis/eda.ipynb`](analysis/eda.ipynb).
 
+### ML model karşılaştırması (test kümesi, 98.879 kayıt)
+
+| Model | ROC-AUC | PR-AUC | F1 | Precision | Recall | Eşik |
+|---|---|---|---|---|---|---|
+| Lojistik Regresyon (taban) | 0.9445 | 0.6026 | 0.5707 | 0.5141 | 0.6413 | 0.832 |
+| Random Forest | 0.9482 | 0.6251 | 0.5791 | 0.5370 | 0.6284 | 0.710 |
+| **Hist. Gradient Boosting** | **0.9553** | **0.6821** | **0.6258** | **0.6018** | **0.6518** | 0.845 |
+
+- En iyi model Gradient Boosting: tabana göre PR-AUC +0.08, F1 +0.055. Random Forest train'de belirgin
+  biçimde daha iyi (PR-AUC 0.75 → test 0.63), yani aşırı öğreniyor. Lojistik regresyonda train ≈ test.
+- Tek başına en iyi özellik (`education_level`, AUC 0.84) ile karşılaştırıldığında tüm modeller ROC-AUC'yi 0.94–0.96'ya çıkarıyor.
+- En önemli özellikler (permütasyon önemi): yaş, eğitim düzeyi, çalışılan hafta, meslek kodu, vergi beyan durumu,
+  sermaye kazancı, cinsiyet — EDA bulgularıyla uyumlu.
+- Model kadınlarda temkinli: recall kadınlarda 0.40, erkeklerde 0.72 (`sp_ModelSegmentReport`, segment `sex`).
+- Ayrıntılar: [`reports/ml_model_raporu.md`](reports/ml_model_raporu.md).
+
 ### Planlanan deneyler
 - **İndeks performansı:** İndeks öncesi ve sonrası execution plan karşılaştırması
   (`SET STATISTICS IO/TIME`) (Adım 7).
-- **ML modelleri:** Modellerin test kümesinde ROC-AUC / PR-AUC / F1 ile karşılaştırılması.
-  Sonuçlar `MODEL_METRIC` tablosunda tutulacak (Adım 10).
 
 ## Yol Haritası
 
@@ -229,11 +275,11 @@ Ayrıntılar: [`reports/`](reports/) ve [`analysis/eda.ipynb`](analysis/eda.ipyn
 | 3 | Fiziksel tasarım (DDL) | `CREATE DATABASE`, tablolar, veri tipleri, PK/FK, `CHECK`, `UNIQUE`, `DEFAULT`, `NOT NULL`; örnek veri | `database/01`–`04` | ✅ |
 | 4 | Veri yükleme (ETL) | Ham CSV → staging tablo (`BULK INSERT` / Python) → `INSERT … SELECT` ile lookup ve ana tablolar; satır sayısı ve FK doğrulaması | `database/07`–`09`, `database/kaynak/etl_yukle.py` | ✅ 295.173 kayıt, 16/16 kontrol OK |
 | 5 | Sorgular | `JOIN`, `GROUP BY/HAVING`, alt sorgu, `CTE`, pencere fonksiyonları, `PIVOT`; EDA bulgularının SQL ile tekrarı | Analitik sorgu scriptleri | ⬜ |
-| 6 | Programlanabilir nesneler | `vw_PersonFull`, `vw_MLFeatures`; stored procedure, fonksiyon (`fn_AgeGroup`), audit trigger, `TRY…CATCH` ile transaction | View / SP / trigger scriptleri | ⬜ |
+| 6 | Programlanabilir nesneler | `vw_PersonFull`, `vw_MLFeatures`; stored procedure, fonksiyon (`fn_AgeGroup`), audit trigger, `TRY…CATCH` ile transaction | View / SP / trigger scriptleri | 🟨 `fn_AgeGroup`, `vw_MLFeatures`, ML view/SP'leri hazır (`database/10`) |
 | 7 | İndeksleme ve performans | Nonclustered/covering index; execution plan ve `STATISTICS IO/TIME` karşılaştırması | Performans raporu | ⬜ |
 | 8 | Güvenlik | Login, user, roller (`analyst`, `ml_service`, `admin`), `GRANT` / `DENY` | Güvenlik scripti | ⬜ |
 | 9 | Yedekleme ve geri yükleme | Full + differential `BACKUP`, `RESTORE` testi | Yedekleme scripti ve test sonucu | ⬜ |
-| 10 | ML entegrasyonu | `vw_MLFeatures`'tan eğitim; `ML_MODEL`, `MODEL_METRIC`, `PREDICTION` tablolarına yazma; model karşılaştırması | `ml/` scriptleri, model raporu | ⬜ |
+| 10 | ML entegrasyonu | `vw_MLFeatures`'tan eğitim; `ML_MODEL`, `MODEL_METRIC`, `PREDICTION` tablolarına yazma; model karşılaştırması | `ml/` scriptleri, `reports/ml_model_raporu.md` | ✅ 3 model, en iyi test PR-AUC 0.68 |
 | 11 | Dokümantasyon | README, final rapor (ER diyagramı, normalizasyon, sonuçlar), sunum | Final rapor | ⬜ |
 
 ✅ tamamlandı · 🟨 kısmen · ⬜ planlandı
