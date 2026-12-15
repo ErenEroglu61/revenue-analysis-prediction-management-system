@@ -1,6 +1,6 @@
 # ML Model Raporu (Adım 10)
 
-_Otomatik üretildi: `python ml/model_egit.py` · 2026-12-12 21:58_
+_Otomatik üretildi: `python ml/model_egit.py` · 2026-12-15 09:25_
 
 ## Veri
 
@@ -15,49 +15,55 @@ Kaynak: `dbo.vw_MLFeatures` · 43 özellik (8 sayısal, 7 ikili türetilmiş, 28
 
 | Model | ModelID | ROC-AUC | PR-AUC | F1 | Precision | Recall | Accuracy | Bal. Acc. | Eşik | Süre (sn) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| lojistik_regresyon | 1 | 0.9445 | 0.6026 | 0.5707 | 0.5141 | 0.6413 | 0.9396 | 0.8004 | 0.832 | 10 |
-| random_forest | 2 | 0.9482 | 0.6251 | 0.5791 | 0.5370 | 0.6284 | 0.9428 | 0.7961 | 0.710 | 36 |
-| hist_gradient_boosting | 3 | 0.9553 | 0.6821 | 0.6258 | 0.6018 | 0.6518 | 0.9512 | 0.8115 | 0.845 | 7 |
+| lightgbm | 1 | 0.9564 | 0.6920 | 0.6311 | 0.6324 | 0.6298 | 0.9539 | 0.8027 | 0.864 | 90 |
+| xgboost | 2 | 0.9562 | 0.6914 | 0.6270 | 0.6541 | 0.6020 | 0.9552 | 0.7904 | 0.871 | 134 |
+| adaboost | 3 | 0.8889 | 0.3378 | 0.4180 | 0.5011 | 0.3586 | 0.9375 | 0.6674 | 0.881 | 229 |
+| karar_agaci | 4 | 0.9324 | 0.5807 | 0.5650 | 0.5485 | 0.5826 | 0.9439 | 0.7753 | 0.864 | 84 |
+| extra_trees | 5 | 0.9447 | 0.6066 | 0.5649 | 0.5214 | 0.6164 | 0.9406 | 0.7893 | 0.741 | 919 |
 
 ## Train ve test karşılaştırması (aşırı öğrenme kontrolü)
 
 | Model | Train ROC-AUC | Test ROC-AUC | Train PR-AUC | Test PR-AUC | Train F1 | Test F1 |
 |---|---|---|---|---|---|---|
-| lojistik_regresyon | 0.9449 | 0.9445 | 0.6016 | 0.6026 | 0.5698 | 0.5707 |
-| random_forest | 0.9752 | 0.9482 | 0.7480 | 0.6251 | 0.6754 | 0.5791 |
-| hist_gradient_boosting | 0.9683 | 0.9553 | 0.7269 | 0.6821 | 0.6580 | 0.6258 |
+| lightgbm | 0.9722 | 0.9564 | 0.7416 | 0.6920 | 0.6614 | 0.6311 |
+| xgboost | 0.9736 | 0.9562 | 0.7556 | 0.6914 | 0.6703 | 0.6270 |
+| adaboost | 0.8868 | 0.8889 | 0.3356 | 0.3378 | 0.4181 | 0.4180 |
+| karar_agaci | 0.9512 | 0.9324 | 0.6193 | 0.5807 | 0.5798 | 0.5650 |
+| extra_trees | 0.9823 | 0.9447 | 0.7965 | 0.6066 | 0.7166 | 0.5649 |
 
 ## Karışıklık matrisleri (test)
 
 | Model | TP | FP | TN | FN |
 |---|---|---|---|---|
-| lojistik_regresyon | 3,967 | 3,749 | 88,944 | 2,219 |
-| random_forest | 3,887 | 3,352 | 89,341 | 2,299 |
-| hist_gradient_boosting | 4,032 | 2,668 | 90,025 | 2,154 |
+| lightgbm | 3,896 | 2,265 | 90,428 | 2,290 |
+| xgboost | 3,724 | 1,969 | 90,724 | 2,462 |
+| adaboost | 2,218 | 2,208 | 90,485 | 3,968 |
+| karar_agaci | 3,604 | 2,967 | 89,726 | 2,582 |
+| extra_trees | 3,813 | 3,500 | 89,193 | 2,373 |
 
 Aynı matris veritabanından: `EXEC dbo.sp_ConfusionMatrix @ModelID = <id>;`
 
-## Özellik önemi – hist_gradient_boosting
+## Özellik önemi – lightgbm
 
 Permütasyon önemi: özelliğin değerleri karıştırıldığında test PR-AUC'sindeki ortalama düşüş (30.000 kayıtlık örneklem, 3 tekrar).
 
 | # | Özellik | PR-AUC düşüşü | Std |
 |---|---|---|---|
-| 1 | `Age` | 0.1578 | 0.0030 |
-| 2 | `EducationLevel` | 0.0925 | 0.0010 |
-| 3 | `WeeksWorkedInYear` | 0.0795 | 0.0017 |
-| 4 | `OccupationCode` | 0.0689 | 0.0024 |
-| 5 | `TaxFilerStatusID` | 0.0644 | 0.0019 |
-| 6 | `CapitalGains` | 0.0617 | 0.0055 |
-| 7 | `SexID` | 0.0560 | 0.0008 |
-| 8 | `NumPersonsWorkedForEmp` | 0.0290 | 0.0021 |
-| 9 | `HouseholdDetailID` | 0.0272 | 0.0018 |
-| 10 | `CapitalLosses` | 0.0205 | 0.0002 |
-| 11 | `DividendsFromStocks` | 0.0184 | 0.0007 |
-| 12 | `HasInvestment` | 0.0165 | 0.0009 |
-| 13 | `IndustryCode` | 0.0135 | 0.0007 |
-| 14 | `ClassOfWorkerID` | 0.0050 | 0.0005 |
-| 15 | `WagePerHour` | 0.0043 | 0.0006 |
+| 1 | `Age` | 0.1851 | 0.0050 |
+| 2 | `EducationLevel` | 0.1282 | 0.0016 |
+| 3 | `WeeksWorkedInYear` | 0.1077 | 0.0017 |
+| 4 | `CapitalGains` | 0.0679 | 0.0050 |
+| 5 | `SexID` | 0.0635 | 0.0015 |
+| 6 | `NumPersonsWorkedForEmp` | 0.0305 | 0.0017 |
+| 7 | `DividendsFromStocks` | 0.0235 | 0.0008 |
+| 8 | `OccupationCode` | 0.0224 | 0.0013 |
+| 9 | `CapitalLosses` | 0.0216 | 0.0008 |
+| 10 | `TaxFilerStatusID` | 0.0179 | 0.0011 |
+| 11 | `IndustryCode` | 0.0136 | 0.0013 |
+| 12 | `HouseholdSummaryID` | 0.0135 | 0.0003 |
+| 13 | `HasInvestment` | 0.0111 | 0.0008 |
+| 14 | `IsProfessionalOcc` | 0.0107 | 0.0006 |
+| 15 | `MajorOccupationID` | 0.0071 | 0.0003 |
 
 ## Notlar
 
