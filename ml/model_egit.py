@@ -45,13 +45,14 @@ from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, OrdinalEnc
 from ortak import (BINARY_COLS, CATEGORICAL_COLS, DEFAULT_DATABASE, DEFAULT_SERVER, FEATURE_COLS,
                    MODEL_DIR, MONEY_COLS, NUMERIC_COLS, REPORT_PATH, TARGET, baglan,
                    ozellikleri_oku)
+from algoritmalar import EK_MODELLER
 
 SEED = 42
 OTHER_NUMERIC = [c for c in NUMERIC_COLS if c not in MONEY_COLS]
 
 
 # --------------------------------------------------------------------------- modeller
-def lojistik_regresyon() -> Pipeline:
+def lojistik_regresyon(y: np.ndarray | None = None) -> Pipeline:
     pre = ColumnTransformer([
         ("para", Pipeline([("log", FunctionTransformer(np.log1p, feature_names_out="one-to-one")),
                            ("olcek", StandardScaler())]), MONEY_COLS),
@@ -63,7 +64,7 @@ def lojistik_regresyon() -> Pipeline:
     return Pipeline([("on_isleme", pre), ("model", clf)])
 
 
-def random_forest() -> Pipeline:
+def random_forest(y: np.ndarray | None = None) -> Pipeline:
     pre = ColumnTransformer([
         ("sayi", "passthrough", NUMERIC_COLS + BINARY_COLS),
         ("kat", OneHotEncoder(handle_unknown="ignore", min_frequency=20), CATEGORICAL_COLS),
@@ -73,7 +74,7 @@ def random_forest() -> Pipeline:
     return Pipeline([("on_isleme", pre), ("model", clf)])
 
 
-def hist_gradient_boosting() -> Pipeline:
+def hist_gradient_boosting(y: np.ndarray | None = None) -> Pipeline:
     n_num = len(NUMERIC_COLS) + len(BINARY_COLS)
     pre = ColumnTransformer([
         ("sayi", "passthrough", NUMERIC_COLS + BINARY_COLS),
@@ -95,6 +96,7 @@ MODELLER = {
     "random_forest": ("RandomForestClassifier", random_forest),
     "hist_gradient_boosting": ("HistGradientBoostingClassifier", hist_gradient_boosting),
 }
+MODELLER.update(EK_MODELLER)
 
 
 # --------------------------------------------------------------------------- yardımcılar
@@ -252,11 +254,11 @@ def main() -> None:
         t = time.time()
         print(f"\n>> {ad}")
 
-        pipe = fabrika().fit(Xfit, yfit)
+        pipe = fabrika(yfit).fit(Xfit, yfit)
         esik = en_iyi_esik(yval, pipe.predict_proba(Xval)[:, 1])
         print(f"   eşik (doğrulama, max F1): {esik:.3f}")
 
-        pipe = fabrika().fit(Xtr, ytr)
+        pipe = fabrika(ytr).fit(Xtr, ytr)
         p_tr = pipe.predict_proba(Xtr)[:, 1]
         p_te = pipe.predict_proba(Xte)[:, 1]
         metrik = {"train": metrikler(ytr, p_tr, esik), "test": metrikler(yte, p_te, esik)}
