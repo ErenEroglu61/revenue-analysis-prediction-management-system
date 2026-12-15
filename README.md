@@ -79,7 +79,7 @@ Ham CSV ──► Ön analiz / temizleme ──► EDA ──► ER modeli ─�
 **Makine öğrenmesi:**
 - Veri yalnızca `dbo.vw_MLFeatures` view'ından okunur: 43 özellik (8 sayısal, 7 ikili türetilmiş, 28 kategorik lookup ID'si).
   `InstanceWeight`, `SurveyYear` ve MIGRATION sütunları modele girmez.
-- Lojistik regresyon taban modeldir (baseline). Random Forest ve Histogram Gradient Boosting ile karşılaştırılır.
+- Lojistik regresyon taban modeldir (baseline). Toplam 8 sınıflandırıcı aynı özellik kümesi ve aynı değerlendirme protokolüyle karşılaştırılır: Lojistik Regresyon, Random Forest, Histogram Gradient Boosting, LightGBM, XGBoost, AdaBoost, Karar Ağacı ve Extra Trees (`ml/algoritmalar.py`, `ml/model_egit.py`).
 - Sınıflar dengesiz olduğu için `class_weight='balanced'` kullanılır ve modeller **ROC-AUC, PR-AUC, F1,
   Precision/Recall** ile değerlendirilir; accuracy yanıltıcıdır.
 - Karar eşiği, train içinden ayrılan %20'lik doğrulama parçasında F1'i en yüksek yapan değerdir (test'e bakılmaz).
@@ -120,7 +120,8 @@ revenue-analysis-prediction-management-system/
 │       └── etl_yukle.py                       # ETL çalıştırıcısı: CSV → staging → 08 → 09
 ├── ml/
 │   ├── ortak.py                               # DB bağlantısı, özellik listeleri, vw_MLFeatures okuma
-│   ├── model_egit.py                          # 3 modeli eğitir → ML_MODEL, MODEL_METRIC, PREDICTION
+│   ├── algoritmalar.py                        # 5 ek sınıflandırıcı: LightGBM, XGBoost, AdaBoost, Karar Ağacı, Extra Trees
+│   ├── model_egit.py                          # 8 modeli eğitir → ML_MODEL, MODEL_METRIC, PREDICTION
 │   ├── tahmin_yap.py                          # kayıtlı modelle tahmin → PREDICTION (MERGE)
 │   └── modeller/                              # eğitilmiş .joblib dosyaları (git'e eklenmez)
 └── README.md
@@ -130,7 +131,7 @@ revenue-analysis-prediction-management-system/
 
 **1. Python ortamı** (Python 3.10+):
 ```bash
-pip install pandas numpy scipy scikit-learn joblib matplotlib jupyter reportlab
+pip install pandas numpy scipy scikit-learn lightgbm xgboost joblib matplotlib jupyter reportlab
 ```
 
 **2. Veritabanı (Adım 0'da yapılacak):**
@@ -144,42 +145,45 @@ pip install pandas numpy scipy scikit-learn joblib matplotlib jupyter reportlab
 
 ## Kullanım
 
-Tüm komutlar **proje kök dizininden** çalıştırılır:
+Tüm komutlar **proje kök dizininden** çalıştırılır. Bölümler [Yol Haritası](#yol-haritası)'ndaki sıraya göre dizilmiştir.
+
+### 1. Ön analiz, EDA ve türetilmiş özellikler
 
 ```bash
-# 1) Ön analiz + temizleme  →  data/processed/*_clean.csv, reports/pre_analiz_raporu.md
-python analysis/pre_analiz.py
-
-# 2) Türetilmiş özellikler  →  data/processed/*_features.csv, reports/turetilmis_ozellikler_raporu.md
-python analysis/turetilmis_ozellikler.py
-
-# 3) EDA notebook'u (Jupyter veya VS Code'da "Run All")
-jupyter notebook analysis/eda.ipynb
-
-# 4) Adım 1 raporu: ER diyagramları + PDF  →  rapor_ve_degerlendirmeler/
-python rapor_ve_degerlendirmeler/kaynak/er_raporu.py
+python analysis/pre_analiz.py             # → data/processed/*_clean.csv, reports/pre_analiz_raporu.md
+python analysis/turetilmis_ozellikler.py  # → data/processed/*_features.csv, reports/turetilmis_ozellikler_raporu.md
+jupyter notebook analysis/eda.ipynb       # EDA (Jupyter veya VS Code'da "Run All")
 ```
+
+### 2. Kavramsal tasarım raporu (Adım 1)
 
 ```bash
-# 5) Lookup ve örnek veri INSERT scriptlerini veri setinden yeniden üret (03 ve 04; isteğe bağlı)
-python database/kaynak/sql_uret.py
+python rapor_ve_degerlendirmeler/kaynak/er_raporu.py   # ER diyagramları + PDF → rapor_ve_degerlendirmeler/
 ```
 
-**Veritabanını kurmak:** SSMS'te `database/01_…` → `05_…` dosyalarını sırayla açıp çalıştırın (F5).
-Ya da komut satırından, `database/` klasörü içindeyken:
+### 3. Veritabanı kurulumu (Adım 2–3)
+
+SSMS'te `database/01_…` → `05_…` dosyalarını sırayla açıp çalıştırın (F5). Ya da `database/` klasörü içindeyken komut satırından:
 
 ```bash
 sqlcmd -S localhost\SQLEXPRESS -E -i 00_hepsini_calistir.sql
 ```
 
-Tablo yapısını ve içeriğini görmek için `06_tablo_goruntuleri.sql` kullanılır. Ara rapor için hangi
-görüntünün nereden alınacağı: [`rapor_ve_degerlendirmeler/02_ara_rapor_rehberi.md`](rapor_ve_degerlendirmeler/02_ara_rapor_rehberi.md).
-
-**Tüm veri setini yüklemek (ETL):** 01–03 çalıştıktan sonra, proje kök dizininden:
+Lookup ve örnek veri INSERT scriptleri (03 ve 04) isteğe bağlı olarak veri setinden yeniden üretilebilir:
 
 ```bash
-python database/kaynak/etl_yukle.py                      # varsayılan sunucu: localhost\SQLEXPRESS
-python database/kaynak/etl_yukle.py --sadece-dogrula     # yalnızca 09 doğrulamasını çalıştırır
+python database/kaynak/sql_uret.py
+```
+
+Tablo yapısını ve içeriğini görmek için `06_tablo_goruntuleri.sql` kullanılır. Ara rapor için hangi görüntünün nereden alınacağı: [`rapor_ve_degerlendirmeler/02_ara_rapor_rehberi.md`](rapor_ve_degerlendirmeler/02_ara_rapor_rehberi.md).
+
+### 4. ETL: veriyi veritabanına yüklemek (Adım 4)
+
+01–03 çalıştıktan sonra, proje kök dizininden:
+
+```bash
+python database/kaynak/etl_yukle.py                  # varsayılan sunucu: localhost\SQLEXPRESS
+python database/kaynak/etl_yukle.py --sadece-dogrula # yalnızca 09 doğrulamasını çalıştırır
 ```
 
 1. `*_clean.csv` dosyaları `stg.CENSUS_RAW` tablosuna metin olarak yüklenir (Extract).
@@ -193,14 +197,31 @@ Script tekrar tekrar çalıştırılabilir; yaklaşık 1 dakika sürer. 04'teki 
 kayıtlarının yerini tam veri alır. 05'teki normalizasyon örnekleri örnek veriye göre yazıldığı için
 onları göstermek gerektiğinde veritabanı `00_hepsini_calistir.sql` ile yeniden kurulmalıdır.
 
-**ML modellerini eğitmek (Adım 10):** ETL'den sonra, önce `database/10_ml_nesneleri.sql` çalıştırılır
-(`sqlcmd -S localhost\SQLEXPRESS -E -i database/10_ml_nesneleri.sql`), sonra proje kök dizininden:
+### 5. Makine öğrenmesi: modelleri eğitmek ve tahmin üretmek (Adım 10)
+
+ETL'den sonra önce `database/10_ml_nesneleri.sql` çalıştırılır (`sqlcmd -S localhost\SQLEXPRESS -E -i database/10_ml_nesneleri.sql`), ardından proje kök dizininden:
 
 ```bash
-python ml/model_egit.py                                            # 3 model, ~2 dk
-python ml/tahmin_yap.py --model hist_gradient_boosting --kayitlar 5 17 42
-python ml/tahmin_yap.py --model random_forest --split train        # bir kümenin tamamı
+python ml/model_egit.py                                     # 8 model (tümü)
+python ml/model_egit.py --modeller lightgbm xgboost         # yalnızca seçilen modeller
+python ml/tahmin_yap.py --model lightgbm --kayitlar 5 17 42
+python ml/tahmin_yap.py --model random_forest --split train # bir kümenin tamamı
 ```
+
+Eğitilen modeller (`--modeller` argümanındaki adlar):
+
+| Ad | Algoritma | Sınıf dengesizliği (~%6 pozitif) |
+|---|---|---|
+| `lojistik_regresyon` | LogisticRegression (taban model) | `class_weight='balanced'` |
+| `random_forest` | RandomForestClassifier | `class_weight='balanced_subsample'` |
+| `hist_gradient_boosting` | HistGradientBoostingClassifier | `class_weight='balanced'` |
+| `lightgbm` | LGBMClassifier | `class_weight='balanced'` |
+| `xgboost` | XGBClassifier | `scale_pos_weight` = negatif / pozitif oranı |
+| `adaboost` | AdaBoostClassifier (2 seviyeli karar ağacı tabanı) | taban ağaçta `class_weight='balanced'` |
+| `karar_agaci` | DecisionTreeClassifier | `class_weight='balanced'` |
+| `extra_trees` | ExtraTreesClassifier | `class_weight='balanced_subsample'` |
+
+Yeni bir sınıflandırıcı eklemek için `ml/algoritmalar.py` içine bir fabrika fonksiyonu yazıp `EK_MODELLER` sözlüğüne eklemek yeterlidir; eğitim, veritabanına yazma ve model dosyası kaydı otomatik çalışır.
 
 `model_egit.py` her modeli tek transaction içinde `ML_MODEL` (hiperparametreler + eşik JSON olarak),
 `MODEL_METRIC` (train/test × 7 metrik) ve `PREDICTION` (test kümesinin 98.879 tahmini) tablolarına yazar.
@@ -244,13 +265,16 @@ Ayrıntılar: [`reports/`](reports/) ve [`analysis/eda.ipynb`](analysis/eda.ipyn
 
 ### ML model karşılaştırması (test kümesi, 98.879 kayıt)
 
+Aşağıdaki tablo ilk üç modelin önceki çalıştırmasından alınmıştır. Tüm 8 modelin karşılaştırması `reports/ml_model_raporu.md` dosyasında ve `dbo.vw_ModelComparison` görünümünde bulunur.
+
 | Model | ROC-AUC | PR-AUC | F1 | Precision | Recall | Eşik |
 |---|---|---|---|---|---|---|
 | Lojistik Regresyon (taban) | 0.9445 | 0.6026 | 0.5707 | 0.5141 | 0.6413 | 0.832 |
 | Random Forest | 0.9482 | 0.6251 | 0.5791 | 0.5370 | 0.6284 | 0.710 |
 | **Hist. Gradient Boosting** | **0.9553** | **0.6821** | **0.6258** | **0.6018** | **0.6518** | 0.845 |
 
-- En iyi model Gradient Boosting: tabana göre PR-AUC +0.08, F1 +0.055. Random Forest train'de belirgin
+- Yeni eklenen 5 model (LightGBM, XGBoost, AdaBoost, Karar Ağacı, Extra Trees) aynı değerlendirme protokolüyle eğitilmiş ve sonuçları yukarıdaki rapor dosyasına ve veritabanına yazılmıştır.
+- En iyi model (ilk üç arasında) Gradient Boosting: tabana göre PR-AUC +0.08, F1 +0.055. Random Forest train'de belirgin
   biçimde daha iyi (PR-AUC 0.75 → test 0.63), yani aşırı öğreniyor. Lojistik regresyonda train ≈ test.
 - Tek başına en iyi özellik (`education_level`, AUC 0.84) ile karşılaştırıldığında tüm modeller ROC-AUC'yi 0.94–0.96'ya çıkarıyor.
 - En önemli özellikler (permütasyon önemi): yaş, eğitim düzeyi, çalışılan hafta, meslek kodu, vergi beyan durumu,
@@ -279,7 +303,7 @@ Ayrıntılar: [`reports/`](reports/) ve [`analysis/eda.ipynb`](analysis/eda.ipyn
 | 7 | İndeksleme ve performans | Nonclustered/covering index; execution plan ve `STATISTICS IO/TIME` karşılaştırması | Performans raporu | ⬜ |
 | 8 | Güvenlik | Login, user, roller (`analyst`, `ml_service`, `admin`), `GRANT` / `DENY` | Güvenlik scripti | ⬜ |
 | 9 | Yedekleme ve geri yükleme | Full + differential `BACKUP`, `RESTORE` testi | Yedekleme scripti ve test sonucu | ⬜ |
-| 10 | ML entegrasyonu | `vw_MLFeatures`'tan eğitim; `ML_MODEL`, `MODEL_METRIC`, `PREDICTION` tablolarına yazma; model karşılaştırması | `ml/` scriptleri, `reports/ml_model_raporu.md` | ✅ 3 model, en iyi test PR-AUC 0.68 |
+| 10 | ML entegrasyonu | `vw_MLFeatures`'tan eğitim; `ML_MODEL`, `MODEL_METRIC`, `PREDICTION` tablolarına yazma; model karşılaştırması | `ml/` scriptleri, `reports/ml_model_raporu.md` | ✅ 8 model eğitildi ve veritabanına yazıldı (en iyi sonuç için `vw_ModelComparison`) |
 | 11 | Dokümantasyon | README, final rapor (ER diyagramı, normalizasyon, sonuçlar), sunum | Final rapor | ⬜ |
 
 ✅ tamamlandı · 🟨 kısmen · ⬜ planlandı
