@@ -265,6 +265,19 @@ SET NOCOUNT ON;
 """
 
 
+def korumali(govde: str) -> str:
+    return ("IF EXISTS (SELECT 1 FROM dbo.PERSON) OR EXISTS (SELECT 1 FROM dbo.ML_MODEL)\n"
+            "BEGIN\n"
+            "    PRINT N'Ana veya ML tablolarında veri var; örnek veri atlandı (ETL verisi korunuyor).';\n"
+            "END\n"
+            "ELSE\n"
+            "BEGIN\n"
+            "    SET XACT_ABORT ON;\n"
+            + "\n".join(("    " + l) if l else l for l in govde.split("\n"))
+            + "    PRINT N'Örnek veriler yüklendi.';\n"
+            "END\nGO\n")
+
+
 def main():
     if not (PROCESSED / "train_features.csv").exists():
         raise SystemExit("Önce çalıştırın: python analysis/pre_analiz.py && python analysis/turetilmis_ozellikler.py")
@@ -283,8 +296,7 @@ def main():
     ml_sql = build_ml(tr, te, s)
     (DB_DIR / "04_insert_sample_data.sql").write_text(
         HEADER.format(title=f"04 - Ana tablolara ({len(s)} örnek kişi) ve ML tablolarına örnek veri girişi")
-        + "BEGIN TRANSACTION;\n\n" + "\n".join(sample_sql + ml_sql)
-        + "\nCOMMIT;\nGO\nPRINT N'Örnek veriler yüklendi.';\n", encoding="utf-8")
+        + korumali("BEGIN TRANSACTION;\n\n" + "\n".join(sample_sql + ml_sql) + "\nCOMMIT;\n"), encoding="utf-8")
     print(f"Bitti: {len(s)} örnek kişi, {len(s[s.year == 94])} göç kaydı.")
 
 
